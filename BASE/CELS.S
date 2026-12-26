@@ -440,6 +440,7 @@ StandardLine proc near uses si es ds bx
 			mov 	bl, al
 			sub	bl, REMAPCOLORSTART
 			.if	(ss:remapOn[bx] == 0)
+				mov	es:[di], al
 				jmp outloop1
 			.endif
 			.if	(ss:remapDepth[bx])
@@ -789,7 +790,7 @@ ScaledLine proc near uses si di bx cx es ds
 			; plot the color (remapping if required)
 			mov	es:[di], al
 
-		.elseif (al >= REMAPCOLORSTART) && (al <= REMAPCOLOREND) && (ss:remapOn) && (dh >= [di])
+		.elseif (al >= REMAPCOLORSTART) && (al <= REMAPCOLOREND) && (dh >= [di])
 			and	byte ptr [di], ah
 			or	byte ptr [di], dl
 
@@ -798,6 +799,7 @@ ScaledLine proc near uses si di bx cx es ds
 			mov 	bl, al
 			sub	bl, REMAPCOLORSTART
 			.if	(ss:remapOn[bx] == 0)
+				mov	es:[di], al
 				jmp outloop2
 			.endif
 			.if	(ss:remapDepth[bx])
