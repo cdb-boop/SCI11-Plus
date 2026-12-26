@@ -36,6 +36,17 @@ static struct PaletteCycleStruct
 	char start[MAXPALCYCLE];
 } palCycleTable;
 
+#define MAPCACHE 20
+static uint palGen = 1;		// bumped when screen colors change
+static int nextMap = 0;
+static long nextSerial = 0x4D500000L;
+static struct
+{
+	byte far *view;
+	uint gen;
+	long serial;
+	byte map[256];
+} mapCache[MAPCACHE];
 
 void CopyNew2OldPalette(RPalette far *destPal, danPalette far *thePal)
 {
@@ -226,6 +237,7 @@ void SubmitPalette(danPalette far *thePal)
 			else if (remapOn[i - REMAPCOLORSTART] == REMAPPERCENTGRAY)
 				RemapToPercentGray(i - REMAPCOLORSTART);
 		}
+		palGen++;
 	}
 }
 
@@ -250,6 +262,7 @@ global void InitPalette()
 	sysPalette.gun[255].flags = PAL_IN_USE;
 
 	SetResPalette(999);
+	ResetCelMap();
 }
 
 
@@ -271,6 +284,7 @@ global KERNEL(Palette)
 			break;
 		case PALReset: //gets a start, end, & bits to reset in sysPalette
 			ResetPaletteFlags((RPalette far*)&sysPalette, arg(2), arg(3), (byte)arg(4));
+			palGen++;
 			break;
 		case PALIntensity: //gets a start, end and intensity
 			SetPalIntensity((RPalette far*)&sysPalette, arg(2), arg(3), arg(4));
@@ -461,6 +475,7 @@ void InsertPalette(RPalette far *srcPal, RPalette far *dstPal)
 		dstPal->valid = valid;
 		dstPal->gun[i] = srcPal->gun[i];
 	}
+	palGen++;
 }
 
 static int near Match(Guns far *theGun, RPalette far *pal, unsigned long leastDist)
@@ -494,5 +509,126 @@ static void near SetPaletteFlags(RPalette far *pal, int first, int last, byte fl
 	int i;
 	for (i = first ; i < last; i++)
 		pal->gun[i].flags |= flags;
+}
+
+
+extern byte celMap[];
+
+void ResetCelMap(void)
+{
+	int i;
+	for (i = 0; i < 256; i++)
+		celMap[i] = (byte)i;
+}
+
+// SCI1 matching: highest exact match, or else the closest color
+static uint near MatchSys(byte r, byte g, byte b, int closest)
+{
+	int i, d, best = 0x7fff;
+	uint found = PAL_CLUT_SIZE;
+
+	for (i = 255; i >= 0; i--)
+	{
+		if (!(sysPalette.gun[i].flags & PAL_IN_USE))
+			continue;
+		if (!closest)
+		{
+			if (sysPalette.gun[i].r == r && sysPalette.gun[i].g == g
+				&& sysPalette.gun[i].b == b)
+				return i;
+			continue;
+		}
+		d = abs((int)sysPalette.gun[i].r - (int)r)
+			+ abs((int)sysPalette.gun[i].g - (int)g)
+			+ abs((int)sysPalette.gun[i].b - (int)b);
+		if (d < best)
+		{
+			best = d;
+			found = i;
+		}
+	}
+	return found;
+}
+
+void MergeViewPalette(Handle view)
+{
+	byte far *v = (byte far*)*view;
+	danPalette far *pal;
+	byte far *data;
+	uint off, i, j, k;
+	byte flag, r, g, b;
+	char changed = 0;
+	int c;
+	
+	for (c = 0; c < MAPCACHE; c++)
+		if (v && mapCache[c].view == v && mapCache[c].gen == palGen
+			&& *(uint far*)(v + 8)
+			&& ((danPalette far*)(v + *(uint far*)(v + 8)))->valid
+				== mapCache[c].serial)
+		{
+			for (i = 0; i < 256; i++)
+				celMap[i] = mapCache[c].map[i];
+			return;
+		}
+	
+	ResetCelMap();
+	if (!v)
+		return;
+	off = *(uint far*)(v + 8);
+	if (!off)
+		return;
+	pal = (danPalette far*)(v + off);
+	if (!pal->paletteCount)
+		return;
+	data = (byte far*)&pal->valid + 4 + 4 * pal->nCycles;
+	flag = pal->defaultFlag;
+	j = pal->startOffset;
+
+	for (i = 0; i < pal->nColors && j < REMAPCOLORSTART; i++, j++)
+	{
+		if (pal->type == 0)
+		{
+			flag = *data;
+			data += 1;
+		}
+		r = data[0];
+		g = data[1];
+		b = data[2];
+		data += 3;
+				if (!(flag & PAL_IN_USE) || !j)
+			continue;
+
+		k = j;
+		if (sysPalette.gun[j].flags & PAL_IN_USE)	// own slot taken
+		{
+			k = MatchSys(r, g, b, 0);
+			if (k == PAL_CLUT_SIZE)
+				for (k = 1; k < REMAPCOLORSTART
+					&& (sysPalette.gun[k].flags & PAL_IN_USE); k++)
+					;
+		}
+
+		if (k == REMAPCOLORSTART && !(sysPalette.gun[j].r == r
+			&& sysPalette.gun[j].g == g && sysPalette.gun[j].b == b))
+			k = MatchSys(r, g, b, 1);	// palette full
+		else if (!(sysPalette.gun[k].flags & PAL_IN_USE))
+		{
+			sysPalette.gun[k].flags = flag;
+			sysPalette.gun[k].r = r;
+			sysPalette.gun[k].g = g;
+			sysPalette.gun[k].b = b;
+			changed = 1;
+		}
+		celMap[j] = (byte)k;
+	}
+
+	if (changed && !picNotValid)
+		SetCLUT((RPalette far*)&sysPalette, false);
+		mapCache[nextMap].view = v;
+	mapCache[nextMap].gen = palGen;
+	for (i = 0; i < 256; i++)
+		mapCache[nextMap].map[i] = celMap[i];
+	mapCache[nextMap].serial = pal->valid = ++nextSerial;
+	nextMap = (nextMap + 1) % MAPCACHE;
 }
 

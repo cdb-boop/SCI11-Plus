@@ -105,6 +105,8 @@ void RSetDanPalette(Handle);
 void RemapByPercent(int);
 void RemapToGray(int);
 void RemapToPercentGray(int);
+void MergeViewPalette(Handle view);
+void ResetCelMap(void);
 
 #endif
 

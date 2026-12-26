@@ -43,6 +43,9 @@ include graph.i
 
 .DATA
 
+public celMap
+celMap		byte	256 dup (?)
+
 public objectOffset
 objectOffset	dw	?
 
@@ -94,6 +97,8 @@ REMAPOFFSETINC	equ	0ffh
 
 .CODE
 
+MergeViewPalette	proto	:word
+ResetCelMap		proto
 
 ;----------------------------------------------------------------------------
 ; GetCelPointer
@@ -431,6 +436,9 @@ StandardLine proc near uses si es ds bx
 			or	byte ptr [di], dl
 
 			; plot the color (remapping if required)
+			mov	bl, al
+			xor	bh, bh
+			mov	al, ss:celMap[bx]
 			mov	es:[di], al
 		.elseif (al >= REMAPCOLORSTART) && (al <= REMAPCOLOREND) && (dh >= [di])
 			and	byte ptr [di], ah
@@ -787,6 +795,9 @@ ScaledLine proc near uses si di bx cx es ds
 			or	byte ptr [di], dl
 
 			; plot the color (remapping if required)
+			mov	si, ax
+			and	si, 0ffh
+			mov	al, ss:celMap[si]
 			mov	es:[di], al
 
 		.elseif (al >= REMAPCOLORSTART) && (al <= REMAPCOLOREND) && (ss:remapOn) && (dh >= [di])
@@ -986,7 +997,11 @@ DrawCel	proc	uses si di,	view:word, loop:word, cel:word, pt:ptr RPoint, pri:word
 	; get cel control in dx:ax,
 	; di=offset of the view header
 
-	invoke	AssertViewPalette, view, 0
+	.if	palVaryOn
+		invoke	AssertViewPalette, view, 0
+	.else
+		invoke	MergeViewPalette, view
+	.endif
 
 	invoke	GetCelPointer, view, loop, cel
 
@@ -1007,6 +1022,7 @@ assume	di:ptr RPoint
 assume	di:nothing
 	mov	dx, pri
 	call	DrawCelZ
+	invoke ResetCelMap
 	ret
 
 DrawCel	endp
@@ -1037,7 +1053,11 @@ ScaleDrawCel	proc	uses si di,	view:word, loop:word, cel:word, pt:ptr RPoint, pri
 	; get cel control in dx:ax, mirror in cx, bx=offset color data,
 	; di=offset of the view header
 
-	invoke	AssertViewPalette, view, 0
+	.if	palVaryOn
+		invoke	AssertViewPalette, view, 0
+	.else
+		invoke	MergeViewPalette, view
+	.endif
 	invoke	GetCelPointer, view, loop, cel
 
 	mov	objectOffset, di
@@ -1051,6 +1071,7 @@ assume	di:ptr RPoint
 assume	di:nothing
 	mov	dx, pri
 	call	ScaleDraw
+	invoke ResetCelMap
 	ret
 
 ScaleDrawCel	endp
