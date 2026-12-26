@@ -205,7 +205,7 @@ global word* DrawControl(Obj *item)
 	strptr text;
 	int font, oldFont, type, state;
 	word *nRect;
-	int back = -1, color = 0; //KAWA WAS HERE
+	int back = rThePort->bkColor, color = rThePort->fgColor; //KAWA WAS HERE
 
 	nRect = NULL;
 
@@ -257,7 +257,7 @@ global word* DrawControl(Obj *item)
 				RTextFace(DIM);
 			nRect = RTextBox(text, 0, &r, TEJUSTCENTER, font);
 			RTextFace(0);
-			PenColor(0);
+			PenColor(rThePort->fgColor);
 
 			//back it out for frame
 			RInsetRect(&r, -1, -1);
@@ -311,7 +311,9 @@ global word* DrawControl(Obj *item)
 			case dIcon:
 				break;
 			default:
+				PenColor(color);
 				RFrameRect(&r);
+				PenColor(rThePort->fgColor);
 				break;
 		}
 	}
